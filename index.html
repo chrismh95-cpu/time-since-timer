@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Time Since">
+<meta name="theme-color" content="#1f3a5f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Time Since Timer</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; min-height:100vh; background:#1f3a5f; color:#fff; font:17px/1.4 -apple-system, system-ui, sans-serif;
+         padding: calc(env(safe-area-inset-top) + 20px) 20px calc(env(safe-area-inset-bottom) + 20px); box-sizing:border-box; }
+  h1 { font-size:24px; margin:0 0 4px; } .sub { opacity:.7; margin:0 0 20px; font-size:14px; }
+  .row { display:flex; align-items:center; gap:12px; background:rgba(255,255,255,.08); border-radius:12px; padding:14px; margin-bottom:10px; }
+  .dot { width:14px; height:14px; border-radius:50%; flex:none; } .ok { background:#5fd38d; } .bad { background:#ff6b6b; } .wait { background:#f4d35e; }
+  .row small { display:block; opacity:.7; font-size:13px; }
+  .count { font-size:56px; font-weight:700; text-align:center; margin:16px 0 8px; font-variant-numeric:tabular-nums; }
+  button { font:inherit; border:0; border-radius:12px; padding:14px; width:100%; margin-top:8px; background:#f4d35e; color:#1f3a5f; font-weight:700; }
+  button.ghost { background:transparent; color:#fff; border:1px solid rgba(255,255,255,.3); font-weight:400; }
+</style>
+</head>
+<body>
+<h1>Install check</h1>
+<p class="sub">Time Since Timer · test build 1</p>
+
+<div class="row"><span class="dot" id="d-full"></span><div><b id="t-full"></b><small id="s-full"></small></div></div>
+<div class="row"><span class="dot" id="d-off"></span><div><b id="t-off"></b><small id="s-off"></small></div></div>
+<div class="row"><span class="dot" id="d-save"></span><div><b id="t-save"></b><small id="s-save"></small></div></div>
+
+<div class="count" id="count">0</div>
+<button id="tap">Tap to add 1 (saved on this phone)</button>
+<button class="ghost" id="reset">Reset test data</button>
+
+<script>
+const $ = id => document.getElementById(id);
+function set(k, state, title, sub) { $("d-"+k).className = "dot " + state; $("t-"+k).textContent = title; $("s-"+k).textContent = sub; }
+
+// 1. Full screen
+const standalone = window.navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+set("full", standalone ? "ok" : "bad",
+  standalone ? "Opened from Home Screen" : "Running in the browser",
+  standalone ? "No browser bars. This check passes." : "Add this page to your Home Screen, then open it from the icon.");
+
+// 2. Offline
+function offlineStatus() {
+  if (!("serviceWorker" in navigator)) return set("off", "bad", "Offline not supported here", "This browser cannot store the app for offline use.");
+  if (navigator.serviceWorker.controller) set("off", "ok", "Ready to work offline", navigator.onLine ? "Online now. Try Airplane Mode next." : "You are offline and the app still opened. This check passes.");
+  else set("off", "wait", "Getting ready for offline", "Close the app and open it once more.");
+}
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready).then(offlineStatus);
+  navigator.serviceWorker.addEventListener("controllerchange", offlineStatus);
+}
+addEventListener("online", offlineStatus); addEventListener("offline", offlineStatus); offlineStatus();
+
+// 3. Saved data
+const KEY = "tst-install-check";
+let data = JSON.parse(localStorage.getItem(KEY) || "null") || { count: 0, opens: 0, first: Date.now() };
+data.opens += 1; data.last = Date.now(); save();
+function save() { localStorage.setItem(KEY, JSON.stringify(data)); render(); }
+function render() {
+  $("count").textContent = data.count;
+  const since = new Date(data.first).toLocaleString();
+  set("save", data.opens > 1 ? "ok" : "wait",
+    data.opens > 1 ? `Data kept: opened ${data.opens} times` : "First open on this phone",
+    data.opens > 1 ? `Saved since ${since}. This check passes.` : "Tap the button a few times, close the app fully, then reopen.");
+}
+$("tap").onclick = () => { data.count += 1; save(); };
+$("reset").onclick = () => { data = { count: 0, opens: 1, first: Date.now() }; save(); };
+</script>
+</body>
+</html>
