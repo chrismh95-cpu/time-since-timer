@@ -12,66 +12,220 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Time Since Timer</title>
 <style>
-  :root { color-scheme: dark; }
-  body { margin:0; min-height:100vh; background:#1f3a5f; color:#fff; font:17px/1.4 -apple-system, system-ui, sans-serif;
-         padding: calc(env(safe-area-inset-top) + 20px) 20px calc(env(safe-area-inset-bottom) + 20px); box-sizing:border-box; }
-  h1 { font-size:24px; margin:0 0 4px; } .sub { opacity:.7; margin:0 0 20px; font-size:14px; }
-  .row { display:flex; align-items:center; gap:12px; background:rgba(255,255,255,.08); border-radius:12px; padding:14px; margin-bottom:10px; }
-  .dot { width:14px; height:14px; border-radius:50%; flex:none; } .ok { background:#5fd38d; } .bad { background:#ff6b6b; } .wait { background:#f4d35e; }
-  .row small { display:block; opacity:.7; font-size:13px; }
-  .count { font-size:56px; font-weight:700; text-align:center; margin:16px 0 8px; font-variant-numeric:tabular-nums; }
-  button { font:inherit; border:0; border-radius:12px; padding:14px; width:100%; margin-top:8px; background:#f4d35e; color:#1f3a5f; font-weight:700; }
-  button.ghost { background:transparent; color:#fff; border:1px solid rgba(255,255,255,.3); font-weight:400; }
+  :root { color-scheme: dark; --bg:#1f3a5f; --card:rgba(255,255,255,.08); --line:rgba(255,255,255,.18); --accent:#f4d35e; --danger:#ff6b6b; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; min-height:100vh; background:var(--bg); color:#fff; font:17px/1.4 -apple-system, system-ui, sans-serif;
+         padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 90px); }
+  header { display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; }
+  h1 { font-size:26px; margin:0; }
+  button { font:inherit; color:inherit; border:0; background:none; cursor:pointer; }
+  .link { color:var(--accent); font-weight:600; padding:8px 4px; }
+  .group { background:var(--card); border-radius:14px; margin-bottom:12px; overflow:hidden; }
+  .ghead { display:flex; align-items:center; gap:8px; padding:14px; width:100%; text-align:left; }
+  .ghead .name { flex:1; font-weight:700; font-size:19px; }
+  .ghead .meta { opacity:.6; font-size:14px; }
+  .chev { opacity:.6; transition:transform .15s; } .open .chev { transform:rotate(90deg); }
+  .tasks { border-top:1px solid var(--line); display:none; } .open .tasks { display:block; }
+  .task { display:flex; align-items:center; width:100%; text-align:left; padding:12px 14px; border-bottom:1px solid var(--line); gap:8px; }
+  .task .tname { flex:1; } .task small { opacity:.6; font-size:13px; white-space:nowrap; }
+  .addtask { width:100%; text-align:left; padding:12px 14px; color:var(--accent); }
+  .empty { opacity:.6; padding:12px 14px; font-size:15px; }
+  .iconbtn { width:40px; height:40px; border-radius:10px; background:rgba(255,255,255,.1); font-size:18px; flex:none; }
+  .iconbtn:disabled { opacity:.25; }
+  .editrow { display:flex; align-items:center; gap:8px; padding:10px; }
+  .editrow .name { flex:1; font-weight:700; font-size:18px; padding:0 4px; }
+  .fab { position:fixed; left:16px; right:16px; bottom:calc(env(safe-area-inset-bottom) + 16px); padding:16px; border-radius:14px;
+         background:var(--accent); color:var(--bg); font-weight:700; box-shadow:0 6px 20px rgba(0,0,0,.35); }
+  .welcome { background:var(--card); border-radius:14px; padding:18px; }
+  .welcome p { margin:0 0 12px; opacity:.85; }
+  .btn { display:block; width:100%; padding:14px; border-radius:12px; background:var(--accent); color:var(--bg); font-weight:700; margin-top:10px; }
+  .btn.ghost { background:transparent; color:#fff; border:1px solid var(--line); font-weight:400; }
+  .btn.danger { background:transparent; color:var(--danger); border:1px solid var(--danger); font-weight:600; }
+  /* sheet */
+  .scrim { position:fixed; inset:0; background:rgba(0,0,0,.5); display:none; align-items:flex-end; z-index:10; }
+  .scrim.show { display:flex; }
+  .sheet { background:#24446d; width:100%; border-radius:18px 18px 0 0; padding:18px 16px calc(env(safe-area-inset-bottom) + 18px); max-height:92vh; overflow:auto; }
+  .sheet h2 { margin:0 0 14px; font-size:20px; }
+  label { display:block; font-size:14px; opacity:.8; margin:12px 0 6px; }
+  input, select { font:inherit; font-size:17px; width:100%; padding:12px; border-radius:10px; border:1px solid var(--line); background:rgba(0,0,0,.2); color:#fff; }
+  .dur { display:flex; gap:8px; } .dur input { flex:1; } .dur select { flex:1.3; }
+  .hint { font-size:13px; opacity:.65; margin-top:4px; }
+  .err { color:var(--danger); font-size:14px; min-height:20px; margin-top:8px; }
+  .row2 { display:flex; gap:10px; } .row2 .btn { flex:1; }
 </style>
 </head>
 <body>
-<h1>Install check</h1>
-<p class="sub">Time Since Timer · test build 1</p>
+<header>
+  <h1>Time Since</h1>
+  <button class="link" id="editBtn"></button>
+</header>
+<main id="main"></main>
+<button class="fab" id="fab"></button>
 
-<div class="row"><span class="dot" id="d-full"></span><div><b id="t-full"></b><small id="s-full"></small></div></div>
-<div class="row"><span class="dot" id="d-off"></span><div><b id="t-off"></b><small id="s-off"></small></div></div>
-<div class="row"><span class="dot" id="d-save"></span><div><b id="t-save"></b><small id="s-save"></small></div></div>
-
-<div class="count" id="count">0</div>
-<button id="tap">Tap to add 1 (saved on this phone)</button>
-<button class="ghost" id="reset">Reset test data</button>
+<div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
 
 <script>
-const $ = id => document.getElementById(id);
-function set(k, state, title, sub) { $("d-"+k).className = "dot " + state; $("t-"+k).textContent = title; $("s-"+k).textContent = sub; }
+// ---------- Storage ----------
+// One JSON blob in localStorage. Later build steps add logs to tasks; keep the shape stable.
+const KEY = "tst-data";
+const UNITS = { hours: 3600e3, days: 86400e3, weeks: 7*86400e3, months: 30*86400e3 };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
-// 1. Full screen
-const standalone = window.navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
-set("full", standalone ? "ok" : "bad",
-  standalone ? "Opened from Home Screen" : "Running in the browser",
-  standalone ? "No browser bars. This check passes." : "Add this page to your Home Screen, then open it from the icon.");
-
-// 2. Offline
-function offlineStatus() {
-  if (!("serviceWorker" in navigator)) return set("off", "bad", "Offline not supported here", "This browser cannot store the app for offline use.");
-  if (navigator.serviceWorker.controller) set("off", "ok", "Ready to work offline", navigator.onLine ? "Online now. Try Airplane Mode next." : "You are offline and the app still opened. This check passes.");
-  else set("off", "wait", "Getting ready for offline", "Close the app and open it once more.");
+function load() {
+  try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && d.groups && d.tasks) return d; } catch (e) {}
+  return { schema: 1, groups: [], tasks: [] };
 }
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready).then(offlineStatus);
-  navigator.serviceWorker.addEventListener("controllerchange", offlineStatus);
-}
-addEventListener("online", offlineStatus); addEventListener("offline", offlineStatus); offlineStatus();
-
-// 3. Saved data
-const KEY = "tst-install-check";
-let data = JSON.parse(localStorage.getItem(KEY) || "null") || { count: 0, opens: 0, first: Date.now() };
-data.opens += 1; data.last = Date.now(); save();
+let data = load();
 function save() { localStorage.setItem(KEY, JSON.stringify(data)); render(); }
+localStorage.removeItem("tst-install-check"); // leftover from build step 1
+
+const ms = d => d.n * UNITS[d.unit];
+const fmt = d => `${d.n} ${d.n === 1 ? d.unit.slice(0, -1) : d.unit}`;
+const esc = s => s.replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const tasksOf = gid => data.tasks.filter(t => t.groupId === gid);
+
+// ---------- UI state ----------
+let editing = false;
+const openGroups = new Set(JSON.parse(sessionStorage.getItem("open") || "[]"));
+const $ = id => document.getElementById(id);
+
 function render() {
-  $("count").textContent = data.count;
-  const since = new Date(data.first).toLocaleString();
-  set("save", data.opens > 1 ? "ok" : "wait",
-    data.opens > 1 ? `Data kept: opened ${data.opens} times` : "First open on this phone",
-    data.opens > 1 ? `Saved since ${since}. This check passes.` : "Tap the button a few times, close the app fully, then reopen.");
+  const main = $("main");
+  $("editBtn").textContent = editing ? "Done" : "Edit groups";
+  $("editBtn").style.visibility = data.groups.length ? "visible" : "hidden";
+  $("fab").textContent = editing ? "+ New group" : "+ New task";
+  $("fab").style.display = data.groups.length ? "block" : "none";
+
+  if (!data.groups.length) {
+    editing = false;
+    main.innerHTML = `<div class="welcome">
+      <p><b>Start with your groups.</b> A group holds related tasks, such as Mind, Body or Family.</p>
+      <button class="btn" data-act="starter">Add Mind, Body and Family</button>
+      <button class="btn ghost" data-act="newgroup">Make my own group</button></div>`;
+    return;
+  }
+
+  if (editing) {
+    main.innerHTML = data.groups.map((g, i) => `<div class="group"><div class="editrow">
+      <button class="iconbtn" data-act="up" data-id="${g.id}" ${i === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
+      <button class="iconbtn" data-act="down" data-id="${g.id}" ${i === data.groups.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>
+      <span class="name">${esc(g.name)}</span>
+      <button class="iconbtn" data-act="editgroup" data-id="${g.id}" aria-label="Rename">✎</button>
+    </div></div>`).join("") + `<p class="hint">Use the arrows to reorder. Tap ✎ to rename or delete a group.</p>`;
+    return;
+  }
+
+  main.innerHTML = data.groups.map(g => {
+    const ts = tasksOf(g.id);
+    const open = openGroups.has(g.id) ? " open" : "";
+    return `<div class="group${open}">
+      <button class="ghead" data-act="toggle" data-id="${g.id}">
+        <span class="name">${esc(g.name)}</span><span class="meta">${ts.length} task${ts.length === 1 ? "" : "s"}</span><span class="chev">›</span>
+      </button>
+      <div class="tasks">
+        ${ts.length ? ts.map(t => `<button class="task" data-act="edittask" data-id="${t.id}">
+            <span class="tname">${esc(t.name)}</span><small>target ${fmt(t.target)} · floor ${fmt(t.floor)}</small></button>`).join("")
+          : `<div class="empty">No tasks yet.</div>`}
+        <button class="addtask" data-act="newtask" data-group="${g.id}">+ Add a task to ${esc(g.name)}</button>
+      </div></div>`;
+  }).join("");
 }
-$("tap").onclick = () => { data.count += 1; save(); };
-$("reset").onclick = () => { data = { count: 0, opens: 1, first: Date.now() }; save(); };
+
+// ---------- Sheets ----------
+function openSheet(html, onReady) { $("sheet").innerHTML = html; $("scrim").classList.add("show"); onReady && onReady(); }
+function closeSheet() { $("scrim").classList.remove("show"); $("sheet").innerHTML = ""; }
+$("scrim").addEventListener("click", e => { if (e.target.id === "scrim") closeSheet(); });
+
+function groupSheet(g) {
+  const n = g ? tasksOf(g.id).length : 0;
+  openSheet(`<h2>${g ? "Edit group" : "New group"}</h2>
+    <label for="gname">Name</label><input id="gname" maxlength="40" value="${g ? esc(g.name) : ""}" placeholder="e.g. Mind" autocomplete="off">
+    <div class="err" id="err"></div>
+    <div class="row2"><button class="btn ghost" id="cancel">Cancel</button><button class="btn" id="ok">Save</button></div>
+    ${g ? `<button class="btn danger" id="del">Delete group${n ? ` and its ${n} task${n === 1 ? "" : "s"}` : ""}</button>` : ""}`);
+  $("gname").focus();
+  $("cancel").onclick = closeSheet;
+  $("ok").onclick = () => {
+    const name = $("gname").value.trim();
+    if (!name) return $("err").textContent = "Give the group a name.";
+    if (data.groups.some(x => x !== g && x.name.toLowerCase() === name.toLowerCase())) return $("err").textContent = "You already have a group with that name.";
+    if (g) g.name = name; else { const ng = { id: uid(), name }; data.groups.push(ng); openGroups.add(ng.id); }
+    closeSheet(); save();
+  };
+  if (g) $("del").onclick = () => {
+    if (n && !confirm(`Delete "${g.name}" and its ${n} task${n === 1 ? "" : "s"}? This can't be undone.`)) return;
+    data.tasks = data.tasks.filter(t => t.groupId !== g.id);
+    data.groups = data.groups.filter(x => x !== g);
+    closeSheet(); save();
+  };
+}
+
+const unitOptions = sel => Object.keys(UNITS).map(u => `<option value="${u}" ${u === sel ? "selected" : ""}>${u}</option>`).join("");
+
+function taskSheet(t, groupId) {
+  const gid = t ? t.groupId : (groupId || data.groups[0].id);
+  const tg = t ? t.target : { n: 1, unit: "days" }, fl = t ? t.floor : { n: 3, unit: "days" };
+  openSheet(`<h2>${t ? "Edit task" : "New task"}</h2>
+    <label for="tname">Task</label><input id="tname" maxlength="60" value="${t ? esc(t.name) : ""}" placeholder="e.g. Call Mum" autocomplete="off">
+    <label for="tgroup">Group</label><select id="tgroup">${data.groups.map(g => `<option value="${g.id}" ${g.id === gid ? "selected" : ""}>${esc(g.name)}</option>`).join("")}</select>
+    <label>Target: how often you'd like to do it</label>
+    <div class="dur"><input id="tn" type="number" inputmode="numeric" min="1" step="1" value="${tg.n}"><select id="tu">${unitOptions(tg.unit)}</select></div>
+    <label>Floor: the longest it should ever go</label>
+    <div class="dur"><input id="fn" type="number" inputmode="numeric" min="1" step="1" value="${fl.n}"><select id="fu">${unitOptions(fl.unit)}</select></div>
+    <div class="hint">Green under the target, yellow between target and floor, red past the floor.</div>
+    <div class="err" id="err"></div>
+    <div class="row2"><button class="btn ghost" id="cancel">Cancel</button><button class="btn" id="ok">Save</button></div>
+    ${t ? `<button class="btn danger" id="del">Delete task</button>` : ""}`);
+  if (!t) $("tname").focus();
+  $("cancel").onclick = closeSheet;
+  $("ok").onclick = () => {
+    const name = $("tname").value.trim();
+    const target = { n: Number($("tn").value), unit: $("tu").value }, floor = { n: Number($("fn").value), unit: $("fu").value };
+    const err = m => $("err").textContent = m;
+    if (!name) return err("Give the task a name.");
+    if (!(Number.isInteger(target.n) && target.n > 0)) return err("The target needs a whole number above 0.");
+    if (!(Number.isInteger(floor.n) && floor.n > 0)) return err("The floor needs a whole number above 0.");
+    if (ms(floor) <= ms(target)) return err("The floor has to be longer than the target.");
+    const groupId = $("tgroup").value;
+    if (t) Object.assign(t, { name, groupId, target, floor });
+    else data.tasks.push({ id: uid(), name, groupId, target, floor, created: Date.now(), logs: [] });
+    openGroups.add(groupId); persistOpen();
+    closeSheet(); save();
+  };
+  if (t) $("del").onclick = () => {
+    if (!confirm(`Delete "${t.name}"? This can't be undone.`)) return;
+    data.tasks = data.tasks.filter(x => x !== t); closeSheet(); save();
+  };
+}
+
+// ---------- Actions ----------
+const persistOpen = () => sessionStorage.setItem("open", JSON.stringify([...openGroups]));
+function move(id, dir) {
+  const i = data.groups.findIndex(g => g.id === id), j = i + dir;
+  if (j < 0 || j >= data.groups.length) return;
+  [data.groups[i], data.groups[j]] = [data.groups[j], data.groups[i]]; save();
+}
+$("main").addEventListener("click", e => {
+  const b = e.target.closest("[data-act]"); if (!b) return;
+  const id = b.dataset.id;
+  switch (b.dataset.act) {
+    case "starter": ["Mind", "Body", "Family"].forEach(name => data.groups.push({ id: uid(), name })); save(); break;
+    case "newgroup": groupSheet(); break;
+    case "toggle": openGroups.has(id) ? openGroups.delete(id) : openGroups.add(id); persistOpen(); render(); break;
+    case "newtask": taskSheet(null, b.dataset.group); break;
+    case "edittask": taskSheet(data.tasks.find(t => t.id === id)); break;
+    case "editgroup": groupSheet(data.groups.find(g => g.id === id)); break;
+    case "up": move(id, -1); break;
+    case "down": move(id, 1); break;
+  }
+});
+$("editBtn").onclick = () => { editing = !editing; render(); };
+$("fab").onclick = () => editing ? groupSheet() : taskSheet();
+
+render();
+
+// ---------- Offline ----------
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 </script>
 </body>
 </html>
