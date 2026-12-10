@@ -85,6 +85,15 @@
   .logrow .ago { font-size:13px; opacity:.6; }
   .logrow .edit { color:var(--accent); font-size:14px; font-weight:600; margin-left:10px; }
   .sortbar button.on { background:rgba(255,255,255,.16); opacity:1; font-weight:700; }
+  /* welcome back celebration (doesn't block taps, so Undo still works) */
+  .party { position:fixed; inset:0; z-index:30; pointer-events:none; display:flex; align-items:center; justify-content:center; }
+  .party canvas { position:absolute; inset:0; width:100%; height:100%; }
+  .party .msg { position:relative; text-align:center; background:rgba(15,31,51,.88); border:1px solid var(--line); border-radius:18px;
+                padding:18px 26px; animation:pop .5s cubic-bezier(.2,1.4,.4,1) both; }
+  .party .msg b { display:block; font-size:30px; color:var(--accent); }
+  .party .msg span { display:block; margin-top:4px; font-size:16px; opacity:.85; }
+  .party.out { transition:opacity .6s; opacity:0; }
+  @keyframes pop { from { transform:scale(.6); opacity:0; } to { transform:scale(1); opacity:1; } }
 </style>
 </head>
 <body>
@@ -94,7 +103,7 @@
 </header>
 <main id="main"></main>
 <button class="link backup" id="backupBtn">Backup and Restore</button>
-<p class="ver">Version: Step 6</p>
+<p class="ver">Version: Step 7</p>
 <button class="fab" id="fab"></button>
 
 <div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
@@ -361,9 +370,46 @@ function logSheet(t, logId) {
 let toastTimer;
 function logDone(t) {
   if (!t) return;
+  const before = status(t); // was it red (past the floor) before this log?
   const log = { id: uid(), at: Date.now() };
   t.logs.push(log); save();
-  showToast(`Logged ${t.name}.`, () => { t.logs = t.logs.filter(l => l !== log); save(); });
+  if (before.color === "red") welcomeBack(t, before.el);
+  showToast(`Logged ${t.name}.`, () => { t.logs = t.logs.filter(l => l !== log); save(); endParty(); });
+}
+
+// ---------- Welcome back ----------
+// Logging a red task is a return worth celebrating: fireworks and "Welcome Back" for a few seconds.
+function gapText(el) {
+  const d = Math.floor(el / 86400e3), h = Math.floor(el / 3600e3);
+  if (d >= 60) return plural(Math.floor(d / 30), "Month");
+  if (d >= 14) return plural(Math.floor(d / 7), "Week");
+  return d ? plural(d, "Day") : plural(Math.max(1, h), "Hour");
+}
+let partyTimers = [];
+function endParty() { partyTimers.forEach(clearTimeout); partyTimers = []; document.querySelector(".party")?.remove(); }
+function welcomeBack(t, el) {
+  endParty();
+  const box = document.createElement("div"); box.className = "party";
+  box.innerHTML = `<canvas></canvas><div class="msg"><b>Welcome Back</b><span>${esc(t.name)} after ${gapText(el)}</span></div>`;
+  document.body.appendChild(box);
+  partyTimers.push(setTimeout(() => box.classList.add("out"), 2600), setTimeout(endParty, 3300));
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const cv = box.querySelector("canvas"), cx = cv.getContext("2d"), dpr = devicePixelRatio || 1;
+  const W = innerWidth, H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; cx.scale(dpr, dpr);
+  const colors = ["#f4d35e", "#5cc98a", "#ff6b6b", "#7cc6fe", "#ffffff"], sparks = [];
+  const burst = (x, y) => { const c = colors[Math.floor(Math.random() * colors.length)];
+    for (let i = 0; i < 40; i++) { const a = Math.random() * Math.PI * 2, v = 2 + Math.random() * 4;
+      sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, c }); } };
+  [[.3, .3, 0], [.7, .25, 250], [.5, .4, 500], [.2, .55, 800], [.8, .5, 1050]]
+    .forEach(([fx, fy, d]) => partyTimers.push(setTimeout(() => burst(W * fx, H * fy), d)));
+  const step = () => {
+    if (!box.isConnected) return;
+    cx.clearRect(0, 0, W, H);
+    for (const p of sparks) { p.x += p.vx; p.y += p.vy; p.vy += .06; p.vx *= .985; p.life -= .014;
+      if (p.life > 0) { cx.globalAlpha = p.life; cx.fillStyle = p.c; cx.beginPath(); cx.arc(p.x, p.y, 2.5, 0, 7); cx.fill(); } }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 function showToast(msg, undo) {
   document.querySelector(".toast")?.remove(); clearTimeout(toastTimer);
