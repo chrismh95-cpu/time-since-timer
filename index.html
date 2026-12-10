@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Time Since Timer</title>
 <style>
-  :root { color-scheme: dark; --bg:#1f3a5f; --card:rgba(255,255,255,.08); --line:rgba(255,255,255,.18); --accent:#f4d35e; --danger:#ff6b6b; }
+  :root { color-scheme: dark; --bg:#1f3a5f; --card:rgba(255,255,255,.08); --line:rgba(255,255,255,.18); --accent:#f4d35e; --danger:#ff6b6b; --green:#5cc98a; --yellow:#f4d35e; --red:#ff6b6b; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   body { margin:0; min-height:100vh; background:var(--bg); color:#fff; font:17px/1.4 -apple-system, system-ui, sans-serif;
          padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 90px); }
@@ -26,8 +26,19 @@
   .ghead .meta { opacity:.6; font-size:14px; }
   .chev { opacity:.6; transition:transform .15s; } .open .chev { transform:rotate(90deg); }
   .tasks { border-top:1px solid var(--line); display:none; } .open .tasks { display:block; }
-  .task { display:flex; align-items:center; width:100%; text-align:left; padding:12px 14px; border-bottom:1px solid var(--line); gap:8px; }
-  .task .tname { flex:1; } .task small { opacity:.6; font-size:13px; white-space:nowrap; }
+  .task { display:flex; align-items:center; padding:10px 10px 10px 0; border-bottom:1px solid var(--line); gap:10px; border-left:5px solid var(--c); }
+  .task.green { --c:var(--green); } .task.yellow { --c:var(--yellow); } .task.red { --c:var(--red); }
+  .tinfo { flex:1; min-width:0; text-align:left; padding:2px 0 2px 12px; }
+  .tname { display:block; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tline { display:flex; gap:10px; align-items:baseline; margin-top:2px; }
+  .timer { font-variant-numeric:tabular-nums; color:var(--c); font-weight:600; font-size:16px; }
+  .score { font-size:13px; opacity:.7; }
+  .tsub { display:block; font-size:12px; opacity:.55; margin-top:2px; }
+  .donebtn { flex:none; padding:10px 16px; border-radius:10px; font-weight:700; background:var(--c); color:#13243b; min-width:72px; }
+  .donebtn.flash { background:#fff; }
+  .toast { position:fixed; left:16px; right:16px; bottom:calc(env(safe-area-inset-bottom) + 84px); background:#0f1f33; border:1px solid var(--line);
+           border-radius:12px; padding:12px 14px; display:flex; align-items:center; gap:10px; z-index:5; box-shadow:0 6px 20px rgba(0,0,0,.4); }
+  .toast span { flex:1; } .toast button { color:var(--accent); font-weight:700; padding:4px 8px; }
   .addtask { width:100%; text-align:left; padding:12px 14px; color:var(--accent); }
   .empty { opacity:.6; padding:12px 14px; font-size:15px; }
   .iconbtn { width:40px; height:40px; border-radius:10px; background:rgba(255,255,255,.1); font-size:18px; flex:none; }
@@ -76,13 +87,44 @@ function load() {
   return { schema: 1, groups: [], tasks: [] };
 }
 let data = load();
+data.tasks.forEach(t => { if (!Array.isArray(t.logs)) t.logs = []; if (!t.created) t.created = Date.now(); });
 function save() { localStorage.setItem(KEY, JSON.stringify(data)); render(); }
 localStorage.removeItem("tst-install-check"); // leftover from build step 1
 
 const ms = d => d.n * UNITS[d.unit];
-const fmt = d => `${d.n} ${d.n === 1 ? d.unit.slice(0, -1) : d.unit}`;
+const cap = s => s[0].toUpperCase() + s.slice(1);
+const fmt = d => `${d.n} ${cap(d.n === 1 ? d.unit.slice(0, -1) : d.unit)}`;
 const esc = s => s.replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const tasksOf = gid => data.tasks.filter(t => t.groupId === gid);
+
+// ---------- Timers and scores ----------
+// A log is { id, at } (at = ms timestamp). A task with no logs counts from when it was added.
+const lastTime = t => t.logs.length ? Math.max(...t.logs.map(l => l.at)) : t.created;
+function status(t, now = Date.now()) {
+  const el = Math.max(0, now - lastTime(t)), tg = ms(t.target), fl = ms(t.floor);
+  const score = el <= tg ? 100 : el >= fl ? 0 : Math.round(100 * (fl - el) / (fl - tg));
+  const color = el < tg ? "green" : el <= fl ? "yellow" : "red";
+  return { el, score, color };
+}
+const pad = n => String(n).padStart(2, "0");
+function clock(el) {
+  const s = Math.floor(el / 1000), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  if (d) return `${d}d ${h}h ${pad(m)}m`;
+  if (h) return `${h}h ${pad(m)}m ${pad(s % 60)}s`;
+  return `${m}m ${pad(s % 60)}s`;
+}
+function tick() {
+  const now = Date.now();
+  document.querySelectorAll(".task[data-id]").forEach(row => {
+    const t = data.tasks.find(x => x.id === row.dataset.id); if (!t) return;
+    const st = status(t, now);
+    row.className = "task " + st.color;
+    row.querySelector(".timer").textContent = clock(st.el);
+    row.querySelector(".score").textContent = `Score ${st.score}`;
+  });
+}
+setInterval(tick, 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
 
 // ---------- UI state ----------
 let editing = false;
@@ -91,9 +133,9 @@ const $ = id => document.getElementById(id);
 
 function render() {
   const main = $("main");
-  $("editBtn").textContent = editing ? "Done" : "Edit groups";
+  $("editBtn").textContent = editing ? "Done" : "Edit Groups";
   $("editBtn").style.visibility = data.groups.length ? "visible" : "hidden";
-  $("fab").textContent = editing ? "+ New group" : "+ New task";
+  $("fab").textContent = editing ? "+ New Group" : "+ New Task";
   $("fab").style.display = data.groups.length ? "block" : "none";
 
   if (!data.groups.length) {
@@ -101,7 +143,7 @@ function render() {
     main.innerHTML = `<div class="welcome">
       <p><b>Start with your groups.</b> A group holds related tasks, such as Mind, Body or Family.</p>
       <button class="btn" data-act="starter">Add Mind, Body and Family</button>
-      <button class="btn ghost" data-act="newgroup">Make my own group</button></div>`;
+      <button class="btn ghost" data-act="newgroup">Make My Own Group</button></div>`;
     return;
   }
 
@@ -120,13 +162,16 @@ function render() {
     const open = openGroups.has(g.id) ? " open" : "";
     return `<div class="group${open}">
       <button class="ghead" data-act="toggle" data-id="${g.id}">
-        <span class="name">${esc(g.name)}</span><span class="meta">${ts.length} task${ts.length === 1 ? "" : "s"}</span><span class="chev">›</span>
+        <span class="name">${esc(g.name)}</span><span class="meta">${ts.length} Task${ts.length === 1 ? "" : "s"}</span><span class="chev">›</span>
       </button>
       <div class="tasks">
-        ${ts.length ? ts.map(t => `<button class="task" data-act="edittask" data-id="${t.id}">
-            <span class="tname">${esc(t.name)}</span><small>target ${fmt(t.target)} · floor ${fmt(t.floor)}</small></button>`).join("")
+        ${ts.length ? ts.map(t => { const st = status(t); return `<div class="task ${st.color}" data-id="${t.id}">
+            <button class="tinfo" data-act="edittask" data-id="${t.id}"><span class="tname">${esc(t.name)}</span>
+              <span class="tline"><span class="timer">${clock(st.el)}</span><span class="score">Score ${st.score}</span></span>
+              <span class="tsub">Target ${fmt(t.target)} · Floor ${fmt(t.floor)}</span></button>
+            <button class="donebtn" data-act="done" data-id="${t.id}">Done</button></div>`; }).join("")
           : `<div class="empty">No tasks yet.</div>`}
-        <button class="addtask" data-act="newtask" data-group="${g.id}">+ Add a task to ${esc(g.name)}</button>
+        <button class="addtask" data-act="newtask" data-group="${g.id}">+ Add Task to ${esc(g.name)}</button>
       </div></div>`;
   }).join("");
 }
@@ -138,11 +183,11 @@ $("scrim").addEventListener("click", e => { if (e.target.id === "scrim") closeSh
 
 function groupSheet(g) {
   const n = g ? tasksOf(g.id).length : 0;
-  openSheet(`<h2>${g ? "Edit group" : "New group"}</h2>
-    <label for="gname">Name</label><input id="gname" maxlength="40" value="${g ? esc(g.name) : ""}" placeholder="e.g. Mind" autocomplete="off">
+  openSheet(`<h2>${g ? "Edit Group" : "New Group"}</h2>
+    <label for="gname">Name</label><input id="gname" maxlength="40" value="${g ? esc(g.name) : ""}" placeholder="For example, Mind" autocomplete="off">
     <div class="err" id="err"></div>
     <div class="row2"><button class="btn ghost" id="cancel">Cancel</button><button class="btn" id="ok">Save</button></div>
-    ${g ? `<button class="btn danger" id="del">Delete group${n ? ` and its ${n} task${n === 1 ? "" : "s"}` : ""}</button>` : ""}`);
+    ${g ? `<button class="btn danger" id="del">Delete Group${n ? ` and Its ${n} Task${n === 1 ? "" : "s"}` : ""}</button>` : ""}`);
   $("gname").focus();
   $("cancel").onclick = closeSheet;
   $("ok").onclick = () => {
@@ -160,22 +205,22 @@ function groupSheet(g) {
   };
 }
 
-const unitOptions = sel => Object.keys(UNITS).map(u => `<option value="${u}" ${u === sel ? "selected" : ""}>${u}</option>`).join("");
+const unitOptions = sel => Object.keys(UNITS).map(u => `<option value="${u}" ${u === sel ? "selected" : ""}>${cap(u)}</option>`).join("");
 
 function taskSheet(t, groupId) {
   const gid = t ? t.groupId : (groupId || data.groups[0].id);
   const tg = t ? t.target : { n: 1, unit: "days" }, fl = t ? t.floor : { n: 3, unit: "days" };
-  openSheet(`<h2>${t ? "Edit task" : "New task"}</h2>
-    <label for="tname">Task</label><input id="tname" maxlength="60" value="${t ? esc(t.name) : ""}" placeholder="e.g. Call Mum" autocomplete="off">
+  openSheet(`<h2>${t ? "Edit Task" : "New Task"}</h2>
+    <label for="tname">Task</label><input id="tname" maxlength="60" value="${t ? esc(t.name) : ""}" placeholder="For example, Call Mum" autocomplete="off">
     <label for="tgroup">Group</label><select id="tgroup">${data.groups.map(g => `<option value="${g.id}" ${g.id === gid ? "selected" : ""}>${esc(g.name)}</option>`).join("")}</select>
-    <label>Target: how often you'd like to do it</label>
+    <label>Target <span class="hint">(How often you'd like to do it)</span></label>
     <div class="dur"><input id="tn" type="number" inputmode="numeric" min="1" step="1" value="${tg.n}"><select id="tu">${unitOptions(tg.unit)}</select></div>
-    <label>Floor: the longest it should ever go</label>
+    <label>Floor <span class="hint">(The longest it should ever go)</span></label>
     <div class="dur"><input id="fn" type="number" inputmode="numeric" min="1" step="1" value="${fl.n}"><select id="fu">${unitOptions(fl.unit)}</select></div>
     <div class="hint">Green under the target, yellow between target and floor, red past the floor.</div>
     <div class="err" id="err"></div>
     <div class="row2"><button class="btn ghost" id="cancel">Cancel</button><button class="btn" id="ok">Save</button></div>
-    ${t ? `<button class="btn danger" id="del">Delete task</button>` : ""}`);
+    ${t ? `<button class="btn danger" id="del">Delete Task</button>` : ""}`);
   if (!t) $("tname").focus();
   $("cancel").onclick = closeSheet;
   $("ok").onclick = () => {
@@ -198,6 +243,23 @@ function taskSheet(t, groupId) {
   };
 }
 
+// ---------- Logging ----------
+let toastTimer;
+function logDone(t) {
+  if (!t) return;
+  const log = { id: uid(), at: Date.now() };
+  t.logs.push(log); save();
+  showToast(`Logged ${t.name}.`, () => { t.logs = t.logs.filter(l => l !== log); save(); });
+}
+function showToast(msg, undo) {
+  document.querySelector(".toast")?.remove(); clearTimeout(toastTimer);
+  const el = document.createElement("div"); el.className = "toast";
+  el.innerHTML = `<span>${esc(msg)}</span><button>Undo</button>`;
+  el.querySelector("button").onclick = () => { undo(); el.remove(); };
+  document.body.appendChild(el);
+  toastTimer = setTimeout(() => el.remove(), 6000);
+}
+
 // ---------- Actions ----------
 const persistOpen = () => sessionStorage.setItem("open", JSON.stringify([...openGroups]));
 function move(id, dir) {
@@ -214,6 +276,7 @@ $("main").addEventListener("click", e => {
     case "toggle": openGroups.has(id) ? openGroups.delete(id) : openGroups.add(id); persistOpen(); render(); break;
     case "newtask": taskSheet(null, b.dataset.group); break;
     case "edittask": taskSheet(data.tasks.find(t => t.id === id)); break;
+    case "done": logDone(data.tasks.find(t => t.id === id)); break;
     case "editgroup": groupSheet(data.groups.find(g => g.id === id)); break;
     case "up": move(id, -1); break;
     case "down": move(id, 1); break;
