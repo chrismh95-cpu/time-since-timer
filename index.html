@@ -63,7 +63,9 @@
   .dur { display:flex; gap:8px; } .dur input { flex:1; } .dur select { flex:1.3; }
   .hint { font-size:13px; opacity:.65; margin-top:4px; }
   .err { color:var(--danger); font-size:14px; min-height:20px; margin-top:8px; }
-  .ver { text-align:center; font-size:12px; opacity:.4; margin:24px 0 0; }
+  .ver { text-align:center; font-size:12px; opacity:.4; margin:8px 0 0; }
+  .backup { display:block; margin:24px auto 0; font-size:15px; }
+  .summary { background:rgba(0,0,0,.2); border-radius:10px; padding:12px; margin:10px 0; font-size:15px; }
   .row2 { display:flex; gap:10px; } .row2 .btn { flex:1; }
   /* home screen */
   .section { display:flex; align-items:baseline; justify-content:space-between; margin:4px 2px 8px; }
@@ -91,7 +93,8 @@
   <button class="link" id="editBtn"></button>
 </header>
 <main id="main"></main>
-<p class="ver">Version: Step 5</p>
+<button class="link backup" id="backupBtn">Backup and Restore</button>
+<p class="ver">Version: Step 6</p>
 <button class="fab" id="fab"></button>
 
 <div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
@@ -371,6 +374,84 @@ function showToast(msg, undo) {
   toastTimer = setTimeout(() => el.remove(), 6000);
 }
 
+// ---------- Backup (export and import) ----------
+// A backup file is { app, version, exported, data } where data is exactly what's stored under "tst-data".
+const LAST_BACKUP = "tst-last-backup";
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const counts = d => `${plural(d.groups.length, "Group")}, ${plural(d.tasks.length, "Task")}, ${plural(d.tasks.reduce((a, t) => a + t.logs.length, 0), "Log")}`;
+function backupSheet(msg) {
+  const last = Number(localStorage.getItem(LAST_BACKUP));
+  openSheet(`<h2>Backup and Restore</h2>
+    <p class="hint" style="margin:0">Your data lives only on this phone. Save a backup every week or two, somewhere safe such as Files or iCloud Drive.</p>
+    <div class="summary">This phone: ${counts(data)}<br><span class="hint">Last backup: ${last ? when(last) : "Never"}</span></div>
+    <button class="btn" id="exp">Save a Backup</button>
+    <button class="btn ghost" id="imp">Restore From a Backup</button>
+    <input type="file" id="file" accept=".json,application/json,text/plain" hidden>
+    <div class="err" id="err">${msg ? esc(msg) : ""}</div>
+    <button class="btn ghost" id="cancel">Close</button>`);
+  $("cancel").onclick = closeSheet;
+  $("exp").onclick = exportBackup;
+  $("imp").onclick = () => $("file").click();
+  $("file").onchange = e => { const f = e.target.files[0]; if (f) readBackup(f); };
+}
+async function exportBackup() {
+  const now = new Date(), stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const json = JSON.stringify({ app: "time-since-timer", version: 1, exported: now.getTime(), data }, null, 2);
+  const file = new File([json], `time-since-backup-${stamp}.json`, { type: "application/json" });
+  const done = () => { localStorage.setItem(LAST_BACKUP, String(Date.now())); backupSheet(); showToast("Backup saved.", null); };
+  // iPhone: the share sheet has "Save to Files". Elsewhere, a normal download.
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return done(); }
+    catch (e) { if (e.name === "AbortError") return; } // cancelled: nothing saved
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(file); a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10e3);
+  done();
+}
+// Check every field so a wrong or damaged file can never break the app.
+function checkBackup(obj) {
+  const d = obj && obj.data && obj.data.groups ? obj.data : obj; // also accept the bare stored shape
+  const str = v => typeof v === "string" && v.length > 0;
+  const dur = v => v && Number.isInteger(v.n) && v.n > 0 && UNITS[v.unit];
+  if (!d || !Array.isArray(d.groups) || !Array.isArray(d.tasks)) return null;
+  if (!d.groups.every(g => g && str(g.id) && str(g.name))) return null;
+  const gids = new Set(d.groups.map(g => g.id));
+  const ok = d.tasks.every(t => t && str(t.id) && str(t.name) && gids.has(t.groupId) && dur(t.target) && dur(t.floor)
+    && (t.logs === undefined || (Array.isArray(t.logs) && t.logs.every(l => l && str(l.id) && Number.isFinite(l.at)))));
+  if (!ok) return null;
+  return {
+    schema: 1,
+    groups: d.groups.map(g => ({ id: g.id, name: g.name })),
+    tasks: d.tasks.map(t => ({ id: t.id, name: t.name, groupId: t.groupId, target: { n: t.target.n, unit: t.target.unit },
+      floor: { n: t.floor.n, unit: t.floor.unit }, created: Number.isFinite(t.created) ? t.created : Date.now(),
+      logs: (t.logs || []).map(l => ({ id: l.id, at: l.at })) })),
+  };
+}
+function readBackup(f) {
+  const r = new FileReader();
+  r.onerror = () => backupSheet("Couldn't read that file.");
+  r.onload = () => {
+    let obj; try { obj = JSON.parse(r.result); } catch (e) {}
+    const nd = checkBackup(obj);
+    if (!nd) return backupSheet("That file isn't a Time Since backup, or it's damaged. Nothing was changed.");
+    openSheet(`<h2>Restore This Backup?</h2>
+      <div class="summary">Backup${obj.exported ? ` from ${when(obj.exported)}` : ""}: ${counts(nd)}</div>
+      <div class="summary">This phone now: ${counts(data)}</div>
+      <p class="hint">Restoring replaces everything on this phone with the backup. You can undo it right after.</p>
+      <div class="row2"><button class="btn ghost" id="cancel">Cancel</button><button class="btn" id="ok">Restore</button></div>`);
+    $("cancel").onclick = () => backupSheet();
+    $("ok").onclick = () => {
+      const before = data;
+      data = nd; openGroups.clear(); data.groups.forEach(g => openGroups.add(g.id)); persistOpen();
+      closeSheet(); save();
+      showToast(`Restored ${counts(nd)}.`, () => { data = before; save(); });
+    };
+  };
+  r.readAsText(f);
+}
+
 // ---------- Actions ----------
 const persistOpen = () => sessionStorage.setItem("open", JSON.stringify([...openGroups]));
 function move(id, dir) {
@@ -395,6 +476,7 @@ $("main").addEventListener("click", e => {
   }
 });
 $("editBtn").onclick = () => { editing = !editing; render(); };
+$("backupBtn").onclick = () => backupSheet();
 $("fab").onclick = () => editing ? groupSheet() : taskSheet();
 
 render();
