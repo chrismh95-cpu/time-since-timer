@@ -38,7 +38,7 @@
   .donebtn { flex:none; padding:10px 16px; border-radius:10px; font-weight:700; background:var(--c); color:#13243b; min-width:72px; }
   .donebtn.flash { background:#fff; }
   .toast { position:fixed; left:16px; right:16px; bottom:calc(env(safe-area-inset-bottom) + 84px); background:#0f1f33; border:1px solid var(--line);
-           border-radius:12px; padding:12px 14px; display:flex; align-items:center; gap:10px; z-index:5; box-shadow:0 6px 20px rgba(0,0,0,.4); }
+           border-radius:12px; padding:12px 14px; display:flex; align-items:center; gap:10px; z-index:20; box-shadow:0 6px 20px rgba(0,0,0,.4); }
   .toast span { flex:1; } .toast button { color:var(--accent); font-weight:700; padding:4px 8px; }
   .addtask { width:100%; text-align:left; padding:12px 14px; color:var(--accent); }
   .empty { opacity:.6; padding:12px 14px; font-size:15px; }
@@ -76,6 +76,12 @@
   .health.green { --hc:var(--green); } .health.yellow { --hc:var(--yellow); } .health.red { --hc:var(--red); } .health.none { --hc:rgba(255,255,255,.5); }
   .sortbar { display:flex; background:rgba(0,0,0,.2); border-radius:10px; padding:3px; margin-bottom:12px; }
   .sortbar button { flex:1; padding:8px 4px; border-radius:8px; font-size:14px; opacity:.75; }
+  .hist { margin-top:18px; border-top:1px solid var(--line); padding-top:6px; }
+  .hist h3 { font-size:16px; margin:8px 0; display:flex; justify-content:space-between; align-items:baseline; }
+  .hist h3 span { font-size:13px; font-weight:400; opacity:.6; }
+  .logrow { display:flex; justify-content:space-between; align-items:center; width:100%; padding:11px 4px; border-bottom:1px solid var(--line); text-align:left; }
+  .logrow .ago { font-size:13px; opacity:.6; }
+  .logrow .edit { color:var(--accent); font-size:14px; font-weight:600; margin-left:10px; }
   .sortbar button.on { background:rgba(255,255,255,.16); opacity:1; font-weight:700; }
 </style>
 </head>
@@ -85,7 +91,7 @@
   <button class="link" id="editBtn"></button>
 </header>
 <main id="main"></main>
-<p class="ver">Version: Step 4</p>
+<p class="ver">Version: Step 5</p>
 <button class="fab" id="fab"></button>
 
 <div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
@@ -274,8 +280,10 @@ function taskSheet(t, groupId) {
     <div class="hint">Green under the target, yellow between target and floor, red past the floor.</div>
     <div class="err" id="err"></div>
     <div class="row2"><button class="btn ghost" id="cancel">Cancel</button><button class="btn" id="ok">Save</button></div>
+    ${t ? historyHtml(t) : ""}
     ${t ? `<button class="btn danger" id="del">Delete Task</button>` : ""}`);
   if (!t) $("tname").focus();
+  if (t) $("sheet").querySelectorAll("[data-log]").forEach(b => b.onclick = () => logSheet(t, b.dataset.log));
   $("cancel").onclick = closeSheet;
   $("ok").onclick = () => {
     const name = $("tname").value.trim();
@@ -297,6 +305,55 @@ function taskSheet(t, groupId) {
   };
 }
 
+// ---------- Log history (backdate, change, delete) ----------
+const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
+const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+function when(at) {
+  const d = new Date(at), today = new Date(); today.setHours(0, 0, 0, 0);
+  const days = Math.round((today - new Date(d).setHours(0, 0, 0, 0)) / 86400e3);
+  const day = days === 0 ? "Today" : days === 1 ? "Yesterday" : dayFmt.format(d);
+  return `${day}, ${timeFmt.format(d)}`;
+}
+// Value for <input type="datetime-local"> in the phone's own time zone.
+const toLocalInput = at => { const d = new Date(at); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const HIST_SHOW = 10;
+let histAll = false;
+function historyHtml(t) {
+  const logs = [...t.logs].sort((a, b) => b.at - a.at);
+  const shown = histAll ? logs : logs.slice(0, HIST_SHOW);
+  return `<div class="hist"><h3>History <span>${logs.length} Log${logs.length === 1 ? "" : "s"}</span></h3>
+    ${shown.map(l => `<button class="logrow" data-log="${l.id}"><span>${when(l.at)}</span><span class="edit">Change</span></button>`).join("")
+      || `<div class="hint">No logs yet. Tap Done on the home screen, or log an earlier time below.</div>`}
+    ${logs.length > shown.length ? `<button class="link" data-log="__all">Show All ${logs.length}</button>` : ""}
+    <button class="btn ghost" data-log="__new">+ Log an Earlier Time</button></div>`;
+}
+function logSheet(t, logId) {
+  if (logId === "__all") { histAll = true; return taskSheet(t); }
+  const log = t.logs.find(l => l.id === logId);
+  const start = log ? log.at : Date.now() - 3600e3; // new backdated log: default to an hour ago
+  openSheet(`<h2>${log ? "Change Log" : "Log an Earlier Time"}</h2>
+    <p class="hint" style="margin:0 0 4px">${esc(t.name)}</p>
+    <label for="lat">When You Did It</label><input id="lat" type="datetime-local" value="${toLocalInput(start)}" max="${toLocalInput(Date.now())}">
+    <div class="err" id="err"></div>
+    <div class="row2"><button class="btn ghost" id="cancel">Cancel</button><button class="btn" id="ok">Save</button></div>
+    ${log ? `<button class="btn danger" id="del">Delete This Log</button>` : ""}`);
+  const back = () => taskSheet(t);
+  $("cancel").onclick = back;
+  $("ok").onclick = () => {
+    const v = $("lat").value, at = v ? new Date(v).getTime() : NaN;
+    if (!Number.isFinite(at)) return $("err").textContent = "Pick a date and time.";
+    if (at > Date.now() + 60e3) return $("err").textContent = "That time is in the future.";
+    if (log) log.at = at; else t.logs.push({ id: uid(), at });
+    save(); back();
+    showToast(log ? `Changed a log for ${t.name}.` : `Logged ${t.name} for ${when(at)}.`, null);
+  };
+  if (log) $("del").onclick = () => {
+    const i = t.logs.indexOf(log);
+    t.logs.splice(i, 1); save(); back();
+    showToast(`Deleted a log for ${t.name}.`, () => { t.logs.splice(i, 0, log); save(); if ($("scrim").classList.contains("show")) taskSheet(t); });
+  };
+}
+
 // ---------- Logging ----------
 let toastTimer;
 function logDone(t) {
@@ -308,8 +365,8 @@ function logDone(t) {
 function showToast(msg, undo) {
   document.querySelector(".toast")?.remove(); clearTimeout(toastTimer);
   const el = document.createElement("div"); el.className = "toast";
-  el.innerHTML = `<span>${esc(msg)}</span><button>Undo</button>`;
-  el.querySelector("button").onclick = () => { undo(); el.remove(); };
+  el.innerHTML = `<span>${esc(msg)}</span>${undo ? "<button>Undo</button>" : ""}`;
+  if (undo) el.querySelector("button").onclick = () => { undo(); el.remove(); };
   document.body.appendChild(el);
   toastTimer = setTimeout(() => el.remove(), 6000);
 }
@@ -329,7 +386,7 @@ $("main").addEventListener("click", e => {
     case "newgroup": groupSheet(); break;
     case "toggle": openGroups.has(id) ? openGroups.delete(id) : openGroups.add(id); persistOpen(); render(); break;
     case "newtask": taskSheet(null, b.dataset.group); break;
-    case "edittask": taskSheet(data.tasks.find(t => t.id === id)); break;
+    case "edittask": histAll = false; taskSheet(data.tasks.find(t => t.id === id)); break;
     case "done": logDone(data.tasks.find(t => t.id === id)); break;
     case "editgroup": groupSheet(data.groups.find(g => g.id === id)); break;
     case "sort": sortBy = id; localStorage.setItem("tst-sort", id); render(); break;
