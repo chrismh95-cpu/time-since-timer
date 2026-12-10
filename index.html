@@ -63,6 +63,18 @@
   .hint { font-size:13px; opacity:.65; margin-top:4px; }
   .err { color:var(--danger); font-size:14px; min-height:20px; margin-top:8px; }
   .row2 { display:flex; gap:10px; } .row2 .btn { flex:1; }
+  /* home screen */
+  .section { display:flex; align-items:baseline; justify-content:space-between; margin:4px 2px 8px; }
+  .section h2 { font-size:17px; margin:0; opacity:.75; font-weight:700; }
+  .today { background:var(--card); border-radius:14px; margin-bottom:22px; overflow:hidden; }
+  .today .task:last-child { border-bottom:0; }
+  .caught { padding:16px 14px; opacity:.8; font-size:15px; }
+  .caught b { color:var(--green); }
+  .health { font-size:14px; font-weight:700; padding:3px 8px; border-radius:8px; background:rgba(255,255,255,.1); color:var(--hc); font-variant-numeric:tabular-nums; }
+  .health.green { --hc:var(--green); } .health.yellow { --hc:var(--yellow); } .health.red { --hc:var(--red); } .health.none { --hc:rgba(255,255,255,.5); }
+  .sortbar { display:flex; background:rgba(0,0,0,.2); border-radius:10px; padding:3px; margin-bottom:12px; }
+  .sortbar button { flex:1; padding:8px 4px; border-radius:8px; font-size:14px; opacity:.75; }
+  .sortbar button.on { background:rgba(255,255,255,.16); opacity:1; font-weight:700; }
 </style>
 </head>
 <body>
@@ -106,6 +118,28 @@ function status(t, now = Date.now()) {
   const color = el < tg ? "green" : el <= fl ? "yellow" : "red";
   return { el, score, color };
 }
+// Group health = average score of its tasks (null when it has none).
+function health(gid, now = Date.now()) {
+  const ts = tasksOf(gid); if (!ts.length) return null;
+  return Math.round(ts.reduce((a, t) => a + status(t, now).score, 0) / ts.length);
+}
+const healthColor = h => h === null ? "none" : h >= 67 ? "green" : h >= 34 ? "yellow" : "red";
+// Today = up to 5 yellow or red tasks, most overdue first (elapsed as a share of the floor).
+function todayList(now = Date.now()) {
+  return data.tasks.map(t => ({ t, st: status(t, now) })).filter(x => x.st.color !== "green")
+    .sort((a, b) => b.st.el / ms(b.t.floor) - a.st.el / ms(a.t.floor)).slice(0, 5).map(x => x.t);
+}
+const SORTS = { mine: "My Order", low: "Least Healthy", high: "Healthiest" };
+let sortBy = localStorage.getItem("tst-sort"); if (!SORTS[sortBy]) sortBy = "mine";
+function sortedGroups(now = Date.now()) {
+  if (sortBy === "mine") return data.groups;
+  const h = g => { const v = health(g.id, now); return v === null ? (sortBy === "low" ? 101 : -1) : v; };
+  return [...data.groups].sort((a, b) => sortBy === "low" ? h(a) - h(b) : h(b) - h(a));
+}
+// Re-render when the Today list or group order changes; otherwise just update the numbers.
+const layoutKey = (now = Date.now()) => todayList(now).map(t => t.id).join() + "|" + sortedGroups(now).map(g => g.id).join();
+let lastLayout = "";
+
 const pad = n => String(n).padStart(2, "0");
 function clock(el) {
   const s = Math.floor(el / 1000), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
@@ -115,12 +149,17 @@ function clock(el) {
 }
 function tick() {
   const now = Date.now();
+  if (!editing && data.groups.length && layoutKey(now) !== lastLayout) return render();
   document.querySelectorAll(".task[data-id]").forEach(row => {
     const t = data.tasks.find(x => x.id === row.dataset.id); if (!t) return;
     const st = status(t, now);
     row.className = "task " + st.color;
     row.querySelector(".timer").textContent = clock(st.el);
     row.querySelector(".score").textContent = `Score ${st.score}`;
+  });
+  document.querySelectorAll(".health[data-g]").forEach(el => {
+    const h = health(el.dataset.g, now);
+    el.className = "health " + healthColor(h); el.textContent = h === null ? "No Score" : `Health ${h}`;
   });
 }
 setInterval(tick, 1000);
@@ -157,20 +196,32 @@ function render() {
     return;
   }
 
-  main.innerHTML = data.groups.map(g => {
-    const ts = tasksOf(g.id);
+  const now = Date.now();
+  lastLayout = layoutKey(now);
+  const row = (t, sub) => { const st = status(t, now); return `<div class="task ${st.color}" data-id="${t.id}">
+      <button class="tinfo" data-act="edittask" data-id="${t.id}"><span class="tname">${esc(t.name)}</span>
+        <span class="tline"><span class="timer">${clock(st.el)}</span><span class="score">Score ${st.score}</span></span>
+        <span class="tsub">${sub}</span></button>
+      <button class="donebtn" data-act="done" data-id="${t.id}">Done</button></div>`; };
+  const gname = id => esc((data.groups.find(g => g.id === id) || {}).name || "");
+  const today = todayList(now);
+  const todayHtml = `<div class="section"><h2>Today</h2></div><div class="today">${today.length
+      ? today.map(t => row(t, `${gname(t.groupId)} · Floor ${fmt(t.floor)}`)).join("")
+      : data.tasks.length ? `<div class="caught"><b>You're all caught up.</b> Nothing is past its target.</div>`
+      : `<div class="caught">Add a task and it will show here once it passes its target.</div>`}</div>`;
+  const sortHtml = `<div class="sortbar">${Object.entries(SORTS).map(([k, v]) =>
+      `<button data-act="sort" data-id="${k}" class="${k === sortBy ? "on" : ""}">${v}</button>`).join("")}</div>`;
+
+  main.innerHTML = todayHtml + `<div class="section"><h2>Groups</h2></div>` + sortHtml + sortedGroups(now).map(g => {
+    const ts = tasksOf(g.id), h = health(g.id, now);
     const open = openGroups.has(g.id) ? " open" : "";
     return `<div class="group${open}">
       <button class="ghead" data-act="toggle" data-id="${g.id}">
-        <span class="name">${esc(g.name)}</span><span class="meta">${ts.length} Task${ts.length === 1 ? "" : "s"}</span><span class="chev">›</span>
+        <span class="name">${esc(g.name)}</span><span class="meta">${ts.length} Task${ts.length === 1 ? "" : "s"}</span>
+        <span class="health ${healthColor(h)}" data-g="${g.id}">${h === null ? "No Score" : `Health ${h}`}</span><span class="chev">›</span>
       </button>
       <div class="tasks">
-        ${ts.length ? ts.map(t => { const st = status(t); return `<div class="task ${st.color}" data-id="${t.id}">
-            <button class="tinfo" data-act="edittask" data-id="${t.id}"><span class="tname">${esc(t.name)}</span>
-              <span class="tline"><span class="timer">${clock(st.el)}</span><span class="score">Score ${st.score}</span></span>
-              <span class="tsub">Target ${fmt(t.target)} · Floor ${fmt(t.floor)}</span></button>
-            <button class="donebtn" data-act="done" data-id="${t.id}">Done</button></div>`; }).join("")
-          : `<div class="empty">No tasks yet.</div>`}
+        ${ts.length ? ts.map(t => row(t, `Target ${fmt(t.target)} · Floor ${fmt(t.floor)}`)).join("") : `<div class="empty">No tasks yet.</div>`}
         <button class="addtask" data-act="newtask" data-group="${g.id}">+ Add Task to ${esc(g.name)}</button>
       </div></div>`;
   }).join("");
@@ -278,6 +329,7 @@ $("main").addEventListener("click", e => {
     case "edittask": taskSheet(data.tasks.find(t => t.id === id)); break;
     case "done": logDone(data.tasks.find(t => t.id === id)); break;
     case "editgroup": groupSheet(data.groups.find(g => g.id === id)); break;
+    case "sort": sortBy = id; localStorage.setItem("tst-sort", id); render(); break;
     case "up": move(id, -1); break;
     case "down": move(id, 1); break;
   }
