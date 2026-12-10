@@ -225,7 +225,15 @@ $("fab").onclick = () => editing ? groupSheet() : taskSheet();
 render();
 
 // ---------- Offline ----------
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+// When a new version takes over, reload once so updates show on the first open.
+if ("serviceWorker" in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (hadController && !reloaded && !$("scrim").classList.contains("show")) { reloaded = true; location.reload(); }
+  });
+  navigator.serviceWorker.register("sw.js");
+}
 </script>
 </body>
 </html>
